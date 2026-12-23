@@ -1,7 +1,7 @@
 // Full-screen review sheet: tap to toggle words, lasso to hide / show / cover, undo, zoom, compare.
-import { CATS } from './classify.js?v=6';
-import { polyBox } from './paint.js?v=6';
-import { commit, undo, partners, sync } from './edits.js?v=6';
+import { CATS } from './classify.js?v=7';
+import { polyBox } from './paint.js?v=7';
+import { commit, undo, partners, sync } from './edits.js?v=7';
 
 const $ = s => document.querySelector(s);
 const NS = 'http://www.w3.org/2000/svg';

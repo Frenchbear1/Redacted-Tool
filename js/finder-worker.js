@@ -9,11 +9,12 @@ let pipe = null, ctx = 'block', space = false, pre = [], post = [];
 
 // Any model's label → one of Scrub's categories. Order matters: "BANK_ACCOUNT" before "NAME", etc.
 const MAP = [
-  [/EMAIL/, 'emails'], [/PHONE|TEL\b|FAX/, 'phones'], [/USER.?NAME|URL|HANDLE|IP_?ADDR|\bIP\b|FILE_PATH|REPO|CHANNEL|DOMAIN/, 'links'],
+  [/ROLE_OR_TITLE|ATTRIBUTE|OPINION|BELIEF|ORIENTATION|ORIGIN|MEMBERSHIP|HEALTH|OFFENCE/, null], // sentences about a person, not values
+  [/EMAIL/, 'emails'], [/PHONE|TEL\b|FAX/, 'phones'], [/USER.?NAME|URL|HANDLE|LINK|IP_?ADDR|\bIP\b|FILE_PATH|REPO|CHANNEL|DOMAIN/, 'links'],
   [/STREET|BUILDING|SECONDARY_ADDRESS|ZIP|POST(AL)?_?CODE|ADDRESS/, 'addresses'],
   [/DATE|DOB|BIRTH|EXPIRY|\bAGE\b/, 'dates'], [/AMOUNT|MONEY|SALARY/, 'amounts'],
-  [/ACCOUNT|IBAN|BIC|ROUTING|CARD|CVV|SSN|TAX|GOVERNMENT|PASSPORT|LICEN[CS]E|SOCIAL|SECRET|PASSWORD|\bPIN\b|(^|_)ID(_|$)|NUMBER|SENSITIVE/, 'ids'],
-  [/COMPANY|ORG/, 'orgs'], [/^(CITY|STATE|COUNTY|COUNTRY|LOC(ATION)?|GPE)$/, 'places'],
+  [/IDENTIFIER|REFERENCE|BIOMETRIC|ACCOUNT|IBAN|BIC|ROUTING|CARD|CVV|SSN|TAX|GOVERNMENT|PASSPORT|LICEN[CS]E|SOCIAL|SECRET|PASSWORD|\bPIN\b|(^|_)ID(_|$)|NUMBER|SENSITIVE/, 'ids'],
+  [/COMPANY|ORG/, 'orgs'], [/^(CITY|STATE|COUNTY|COUNTRY|(GEO_)?LOC(ATION)?|GPE)$/, 'places'],
   [/PER(SON)?$|PERSON|NAME|PATIENT|DOCTOR/, 'names'],
 ];
 const category = l => { const t = l.replace(/^[BIESLU]-/i, '').toUpperCase(); for (const [re, c] of MAP) if (re.test(t)) return c; return null; };

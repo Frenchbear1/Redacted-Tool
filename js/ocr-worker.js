@@ -1,6 +1,6 @@
 // One OCR worker: finds text lines (det) and reads them (rec) with PP-OCR models on ONNX Runtime.
 import * as ort from '../vendor/ort/ort.wasm.min.mjs';
-import { wordsFromLine } from './ink.js?v=6';
+import { wordsFromLine } from './ink.js?v=7';
 
 ort.env.wasm.wasmPaths = new URL('../vendor/ort/', import.meta.url).href;
 ort.env.wasm.numThreads = 1; // speed comes from running several of these workers side by side
@@ -79,9 +79,35 @@ function minRect(h) {
 const FIX = { '，': ',', '。': '.', '：': ':', '；': ';', '（': '(', '）': ')', '！': '!', '？': '?', '’': "'", '‘': "'", '“': '"', '”': '"', '—': '-', '–': '-', '−': '-', '＄': '$', '　': ' ' };
 
 async function read(m) {
-  let r = await decode(rec, dict, m);
-  if (rec2 && m.words && r.low < sure) { const b = await decode(rec2, dict2, m); if (b.p >= r.p - 0.08) r = { ...b, again: true }; }
+  const r = await decode(rec, dict, m);
+  if (rec2 && m.words && r.low < sure) await recheck(m, r);
   return m.words ? { W: m.W, p: r.p, text: r.text, again: r.again, ...wordsFromLine(m.px, m.W, m.H, r.chars) } : { p: r.p, text: r.text };
+}
+
+// Reads only the unsure words again with the stronger model, and keeps the better answer.
+async function recheck(m, r) {
+  const words = []; let w = null;
+  for (const c of r.chars) { if (!c.c.trim()) { w = null; continue; } if (!w) words.push(w = []); w.push(c); }
+  const low = l => l.some(c => c.p < sure), spans = [];
+  words.forEach((l, i) => {
+    if (!low(l)) return;
+    const prev = words[i - 1], next = words[i + 1], x0 = prev ? (prev[prev.length - 1].x + l[0].x) / 2 : 0, x1 = next ? (l[l.length - 1].x + next[0].x) / 2 : m.W, s = spans[spans.length - 1];
+    if (s && x0 - s.x1 < m.H) s.x1 = x1; else spans.push({ x0, x1 });
+  });
+  if (!spans.length) return;
+  const whole = spans.reduce((n, s) => n + s.x1 - s.x0, 0) > m.W * 0.7, avg = l => { const t = l.filter(c => c.c.trim()); return t.length ? t.reduce((n, c) => n + c.p, 0) / t.length : 0; };
+  for (const s of whole ? [{ x0: 0, x1: m.W }] : spans) {
+    const x0 = Math.max(0, Math.floor(s.x0)), W = Math.min(m.W, Math.ceil(s.x1)) - x0; if (W < 8) continue;
+    const px = new Uint8ClampedArray(W * m.H * 4); for (let y = 0; y < m.H; y++) px.set(m.px.subarray((y * m.W + x0) * 4, (y * m.W + x0 + W) * 4), y * W * 4);
+    const b = await decode(rec2, dict2, { px, W, H: m.H }), old = r.chars.filter(c => c.x >= x0 && c.x < x0 + W);
+    if (!b.text || b.p < avg(old) - 0.08) continue;
+    const fresh = b.chars.map(c => ({ ...c, x: c.x + x0 }));
+    while (fresh.length && !fresh[0].c.trim()) fresh.shift(); while (fresh.length && !fresh[fresh.length - 1].c.trim()) fresh.pop();
+    const before = r.chars.filter(c => c.x < x0), after = r.chars.filter(c => c.x >= x0 + W), sp = x => ({ c: ' ', x, p: 1 });
+    r.chars = [...before, ...(before.length && before[before.length - 1].c.trim() ? [sp(x0)] : []), ...fresh, ...(after.length && after[0].c.trim() ? [sp(x0 + W)] : []), ...after];
+    r.again = true;
+  }
+  if (r.again) { r.text = r.chars.map(c => c.c).join('').trim(); r.p = avg(r.chars); }
 }
 
 async function decode(net, dict, { px, W, H }) {

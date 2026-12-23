@@ -1,5 +1,5 @@
 // Sorts every OCR word into a category so the user can choose what gets scrubbed.
-import { LABELS, MONTHS, STREET, STATES, TITLES, FIRST, LAST, CONTEXT } from './vocab.js?v=6';
+import { LABELS, MONTHS, STREET, STATES, TITLES, FIRST, LAST, CONTEXT } from './vocab.js?v=7';
 
 export const CATS = [
   { id: 'names', label: 'Names', on: true },

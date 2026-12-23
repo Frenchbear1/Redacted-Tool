@@ -1,14 +1,14 @@
-import { working } from './background.js?v=6'; // first, so everything after it uses the patched clock
-import { CATS, PRESETS, classify, nerLines, nerText } from './classify.js?v=6';
-import { READERS, device, recommend, readerFiles, finderReady } from './models.js?v=6';
-import { initModels, draw as drawModels, allFinders } from './model-ui.js?v=6';
-import { useModel, poolSize } from './engine.js?v=6';
-import { finder, loadFinder, unload, findIn } from './finder.js?v=6';
-import { openFile, scanPage, scramble } from './ocr.js?v=6';
-import { sync, linkPage, unlinkPage, adopt, matches } from './edits.js?v=6';
-import { render } from './paint.js?v=6';
-import { invalidate, saveFiles } from './exporter.js?v=6';
-import { initViewer, openViewer, refreshViewer } from './viewer.js?v=6';
+import { working } from './background.js?v=7'; // first, so everything after it uses the patched clock
+import { CATS, PRESETS, classify, nerLines, nerText } from './classify.js?v=7';
+import { READERS, device, recommend, readerFiles, finderReady } from './models.js?v=7';
+import { initModels, draw as drawModels, allFinders } from './model-ui.js?v=7';
+import { useModel, poolSize } from './engine.js?v=7';
+import { finder, loadFinder, unload, findIn } from './finder.js?v=7';
+import { openFile, scanPage, scramble } from './ocr.js?v=7';
+import { sync, linkPage, unlinkPage, adopt, matches } from './edits.js?v=7';
+import { render } from './paint.js?v=7';
+import { invalidate, saveFiles } from './exporter.js?v=7';
+import { initViewer, openViewer, refreshViewer } from './viewer.js?v=7';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

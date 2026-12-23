@@ -1,6 +1,6 @@
 // Applies review edits, mirrors them to matching pages, and undoes both together.
-import { compare, carry, distinctive } from './match.js?v=6';
-import { norm } from './classify.js?v=6';
+import { compare, carry, distinctive } from './match.js?v=7';
+import { norm } from './classify.js?v=7';
 
 export const sync = { on: true };
 let coverId = 0;

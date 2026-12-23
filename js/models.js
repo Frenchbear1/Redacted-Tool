@@ -16,7 +16,7 @@ export const READERS = [
 export const FINDERS = [
   { id: 'nationaldesignstudio/rampart', name: 'Rampart', mb: 15, ram: 1, dtype: 'q4', ctx: 'block', power: 1, by: 'National Design Studio · CC BY 4.0', note: 'Tiny and quick. Names, addresses, phone numbers and ID numbers.' },
   { id: 'Xenova/bert-base-NER', name: 'BERT NER', mb: 105, ram: 2, dtype: 'q8', ctx: 'line', power: 2, by: 'dslim · MIT', note: 'Names, companies and places. The model Scrub used before.' },
-  { id: 'ZenSystemAI/ossredact-pii-base', name: 'OSSRedact', mb: 280, ram: 4, dtype: 'int8', ctx: 'block', power: 4, by: 'ZenSystemAI · MIT', note: '20 kinds of private details, from account numbers to birth dates. English and French.' },
+  { id: 'bardsai/eu-pii-anonimization-multilang', name: 'EU PII', mb: 282, ram: 4, dtype: 'q8', ctx: 'block', power: 4, by: 'bards.ai · Apache 2.0', note: '35 kinds of private details in 24 languages, from account numbers to birth dates and document IDs.' },
   { id: 'openai/privacy-filter', name: 'Privacy Filter', mb: 800, ram: 12, gpu: true, dtype: 'q4f16', ctx: 'page', power: 6, by: 'OpenAI · Apache 2.0', note: 'The largest one. Understands whole pages, so it catches details from context. Needs a graphics chip.' },
 ];
 
@@ -88,7 +88,7 @@ const HF = 'https://huggingface.co/', TC = 'transformers-cache';
 let frameP = null; const waits = new Map();
 function frame() {
   return frameP || (frameP = new Promise((res, rej) => {
-    const f = document.createElement('iframe'); f.hidden = true; f.title = 'Model downloads'; f.src = 'downloads.html?v=6';
+    const f = document.createElement('iframe'); f.hidden = true; f.title = 'Model downloads'; f.src = 'downloads.html?v=7';
     const t = setTimeout(() => { f.remove(); frameP = null; rej(new Error('The downloader didn’t start.')); }, 20000);
     addEventListener('message', e => {
       if (e.source !== f.contentWindow || e.origin !== location.origin) return;

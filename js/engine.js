@@ -1,5 +1,5 @@
-import { wordsFromLine } from './ink.js?v=6';
-import { sealedWorker } from './spawn.js?v=6';
+import { wordsFromLine } from './ink.js?v=7';
+import { sealedWorker } from './spawn.js?v=7';
 // Runs PP-OCR on a pool of workers so several lines (and pages) are read at the same time.
 const TAU = Math.PI * 2;
 const ptr = matchMedia('(pointer: coarse)').matches;
@@ -9,12 +9,12 @@ let pool = [], queue = [], seq = 0, readyP = null, current = null;
 
 export function poolSize(heavy) {
   const c = navigator.hardwareConcurrency || 4, mem = navigator.deviceMemory || (ptr ? 4 : 8);
-  const n = Math.min(Math.max(1, Math.floor(c * 0.6)), ptr ? 2 : 6, Math.max(1, Math.floor(mem)));
+  const n = Math.min(Math.max(1, Math.floor(c * 0.6)), ptr ? 2 : 8, Math.max(1, Math.floor(mem)));
   return heavy ? Math.min(n, mem >= 8 ? 3 : 1) : n;
 }
 
 function spawn() {
-  const w = sealedWorker(new URL('./ocr-worker.js?v=6', import.meta.url).href);
+  const w = sealedWorker(new URL('./ocr-worker.js?v=7', import.meta.url).href);
   const h = { w, busy: null };
   w.onmessage = ({ data }) => { const j = h.busy; h.busy = null; pump(); if (j) data.err ? j.rej(new Error(data.err)) : j.res(data.r); };
   w.onerror = e => { e.preventDefault && e.preventDefault(); const j = h.busy; h.busy = null; pool = pool.filter(x => x !== h); if (j) j.rej(new Error(e.message || 'The reader stopped working.')); if (!pool.length) { readyP = null; queue.splice(0).forEach(q => q.rej(new Error('The reader stopped working.'))); } };
@@ -60,12 +60,35 @@ export function strip(src, r) {
 }
 export const readStrip = (src, r, words) => { const s = strip(src, r); return job({ op: 'rec', words, ...s }, [s.px.buffer]); };
 
+// The same line found by two bands: keep the fuller one.
+function unique(rs) {
+  const box = r => { const c = Math.abs(Math.cos(r.a)), s = Math.abs(Math.sin(r.a)), w = (r.w * c + r.h * s) / 2, h = (r.w * s + r.h * c) / 2; return [r.cx - w, r.cy - h, r.cx + w, r.cy + h]; };
+  const out = [];
+  for (const r of rs.slice().sort((a, b) => b.w * b.h - a.w * a.h)) {
+    const p = box(r), c = Math.cos(r.a), n = Math.sin(r.a);
+    if (!out.some(o => { const q = box(o), w = Math.min(p[2], q[2]) - Math.max(p[0], q[0]), dx = r.cx - o.cx, dy = r.cy - o.cy; return w > 0.6 * (p[2] - p[0]) && Math.abs(dy * c - dx * n) < Math.min(r.h, o.h) * 0.5; })) out.push(r);
+  }
+  return out;
+}
+
 export async function findLines(src, side) {
   const s = Math.min(1, side / Math.max(src.width, src.height));
   const W = Math.max(32, Math.round(src.width * s / 32) * 32), H = Math.max(32, Math.round(src.height * s / 32) * 32);
   const [, x] = canvas(W, H); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, W, H);
-  const px = x.getImageData(0, 0, W, H).data;
-  const rs = await job({ op: 'det', px, W, H }, [px.buffer]);
+  const det = async (y, h) => { const px = x.getImageData(0, y, W, h).data; return (await job({ op: 'det', px, W, H: h }, [px.buffer])).map(r => ({ ...r, cy: r.cy + y })); };
+  // Several workers each take a horizontal band. Bands overlap, and a line belongs to the band its middle is in.
+  // If a line is cut by a band's edge (steep tilt, sideways text), look at the whole page in one go instead.
+  const n = Math.min(pool.length, 4, Math.floor(H / 256)), lap = 96; let rs = null;
+  if (n > 1) {
+    const core = Math.ceil(H / n / 32) * 32;
+    const parts = await Promise.all(Array.from({ length: n }, async (_, i) => {
+      const a = i * core, b = Math.min(H, a + core), y0 = Math.max(0, a - lap), y1 = Math.min(H, b + lap); if (b <= a) return [];
+      const got = (await det(y0, y1 - y0)).filter(r => r.cy >= a - 16 && r.cy < b + 16); // both neighbours may claim a line on the border
+      return got.some(r => { const e = (r.w * Math.abs(Math.sin(r.a)) + r.h * Math.cos(r.a)) / 2; return (y0 > 0 && r.cy - e < y0 + 3) || (y1 < H && r.cy + e > y1 - 3); }) ? null : got;
+    }));
+    if (parts.every(Boolean)) rs = unique(parts.flat());
+  }
+  if (!rs) rs = await det(0, H);
   const sx = src.width / W, sy = src.height / H;
   return rs.map(r => ({ cx: r.cx * sx, cy: r.cy * sy, w: r.w * sx, h: r.h * sy, a: r.a, s: r.s }));
 }
