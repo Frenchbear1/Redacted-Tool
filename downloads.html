@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- This hidden frame is the only part of Scrub that may contact another server (Hugging Face, to
+     download AI models). It never receives files, text or pictures: only a model's name. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src https://huggingface.co https://*.huggingface.co https://*.hf.co; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Scrub model downloads</title>
+</head>
+<body><script type="module" src="js/downloader.js?v=6"></script></body>
+</html>

@@ -1,23 +1,35 @@
-import { CATS, PRESETS, classify, nerLines, nerText } from './classify.js?v=5';
-import { ai, loadModel, runModel, isCached } from './ner.js?v=5';
-import { loadImage, loadPdf, scanPage, warmUp, scramble } from './ocr.js?v=5';
-import { render } from './paint.js?v=5';
-import { invalidate, saveFiles } from './exporter.js?v=5';
-import { initViewer, openViewer, refreshViewer } from './viewer.js?v=5';
+import { working } from './background.js?v=6'; // first, so everything after it uses the patched clock
+import { CATS, PRESETS, classify, nerLines, nerText } from './classify.js?v=6';
+import { READERS, device, recommend, readerFiles, finderReady } from './models.js?v=6';
+import { initModels, draw as drawModels, allFinders } from './model-ui.js?v=6';
+import { useModel, poolSize } from './engine.js?v=6';
+import { finder, loadFinder, unload, findIn } from './finder.js?v=6';
+import { openFile, scanPage, scramble } from './ocr.js?v=6';
+import { sync, linkPage, unlinkPage, adopt, matches } from './edits.js?v=6';
+import { render } from './paint.js?v=6';
+import { invalidate, saveFiles } from './exporter.js?v=6';
+import { initViewer, openViewer, refreshViewer } from './viewer.js?v=6';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const CHECK = '<svg viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 const LS = 'scrub.settings.v2';
-const state = { cats: new Set(PRESETS.smart), files: [], extra: new Set(), fast: false, ai: false };
-try { const s = JSON.parse(localStorage.getItem(LS) || 'null'); if (s) { state.cats = new Set(s.cats); state.fast = !!s.fast; state.ai = !!s.ai; $('#keepWords').value = s.keep || ''; } } catch (e) { /* storage blocked */ }
-const persist = () => { try { localStorage.setItem(LS, JSON.stringify({ cats: [...state.cats], fast: state.fast, ai: state.ai, keep: $('#keepWords').value })); } catch (e) { /* ignore */ } };
+const state = { cats: new Set(PRESETS.smart), files: [], extra: new Set(), reader: null, finder: null, custom: [], speed: {} };
+try {
+  const s = JSON.parse(localStorage.getItem(LS) || 'null');
+  if (s) {
+    state.cats = new Set(s.cats); $('#keepWords').value = s.keep || '';
+    state.reader = READERS.some(r => r.id === s.reader) ? s.reader : null; state.custom = s.custom || []; state.speed = s.speed || {}; sync.on = s.sync !== false;
+    state.finder = s.finder || (s.ai ? 'Xenova/bert-base-NER' : null);
+  }
+} catch (e) { /* storage blocked */ }
+// Only settings are ever saved. Files, text and edits live in this tab's memory and vanish when it closes.
+const persist = () => { try { localStorage.setItem(LS, JSON.stringify({ cats: [...state.cats], keep: $('#keepWords').value, reader: state.reader, finder: state.finder, custom: state.custom, speed: state.speed, sync: sync.on })); } catch (e) { /* ignore */ } };
 const extraFrom = v => new Set(v.toLowerCase().split(/[,\n]+/).flatMap(s => s.trim().split(/\s+/)).filter(Boolean));
 state.extra = extraFrom($('#keepWords').value);
-document.querySelector(`input[name=q][value=${state.fast ? 'fast' : 'thorough'}]`).checked = true;
+$('#syncOn').checked = sync.on;
 
-let queue = Promise.resolve();
 const catsOf = f => f.cats || state.cats;
 
 // ---------- toast ----------
@@ -74,6 +86,7 @@ function card(f) {
       <div class="card-top"><span class="fname">${esc(f.name)}</span><span class="state"><svg class="ring" viewBox="0 0 26 26"><circle class="t" cx="13" cy="13" r="11"/><circle class="p" cx="13" cy="13" r="11"/></svg></span>
         <button class="icon-btn rm" aria-label="Remove ${esc(f.name)}"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7 7 17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
       <div class="status">Waiting in line…</div>
+      <button class="match" hidden></button>
       <div class="found"></div>
       <div class="actions" hidden><button class="btn rv">Review &amp; edit</button><button class="btn pri sv">Save</button></div>
     </div>`;
@@ -81,6 +94,7 @@ function card(f) {
   el.querySelector('.rv').onclick = () => openViewer(f);
   el.querySelector('.thumbwrap').onclick = () => f.status === 'done' && openViewer(f);
   el.querySelector('.sv').onclick = async () => { const m = await saveFiles([f]); toast(m === 'READY' ? 'Ready. Tap Save again to share.' : m); };
+  el.querySelector('.match').onclick = () => { f.solo = !f.solo; refreshMatches(); toast(f.solo ? 'Edits here stay in this file' : 'Edits sync with its matches'); };
   f.el = el; return el;
 }
 
@@ -111,66 +125,114 @@ function renderFile(f) {
   thumb(f); summary(f); invalidate(f);
   refreshViewer(f);
 }
+function repaint(pages) {
+  const fs = new Set(); for (const pg of pages) { render(pg, catsOf(pg.file)); fs.add(pg.file); }
+  fs.forEach(f => { thumb(f); summary(f); invalidate(f); });
+}
+function refreshMatches() {
+  for (const f of state.files) {
+    const b = f.el.querySelector('.match'), m = f.status === 'done' ? matches(f) : new Map(); b.hidden = !m.size; if (!m.size) continue;
+    const copies = [...m].filter(([, k]) => k === 'copy').map(([o]) => o), l = copies.length ? copies : [...m.keys()];
+    const what = copies.length ? 'Copy of' : 'Same form as', off = f.solo || !sync.on;
+    b.classList.toggle('off', off); b.setAttribute('aria-pressed', String(!off));
+    b.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="8.5" height="8.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="5.5" y="5.5" width="8.5" height="8.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>${what} ${l.length === 1 ? esc(l[0].name) : l.length + ' files'} · ${off ? 'not synced' : 'edits sync'}</span>`;
+  }
+}
 let raf = 0;
 function rerenderAll() { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => state.files.filter(f => f.status === 'done' && !f.cats).forEach(renderFile)); }
 
 function addFiles(list) {
   const arr = [...list]; if (!arr.length) return;
-  warmUp();
+  startReader();
   for (const file of arr) {
     const f = { id: Math.random().toString(36).slice(2), file, name: file.name, kind: kindOf(file), pages: [], status: 'wait', cats: null };
     state.files.push(f); $('#list').prepend(card(f));
     if (!f.kind) { fail(f, 'Not supported. Save it as a PDF or screenshot it, then add that.'); continue; }
-    queue = queue.then(() => processFile(f));
+    f.promise = gate(fileSlots, () => processFile(f));
   }
   toast(`Added ${arr.length} file${arr.length === 1 ? '' : 's'}`);
   updateDock();
   $('.files').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
 }
 
+// Two files and two pages at a time keeps every reader worker busy without filling up memory.
+const fileSlots = { n: 0, q: [], max: 2 }, pageSlots = { n: 0, q: [], max: 2 };
+async function gate(g, fn) {
+  if (g.n >= g.max) await new Promise(r => g.q.push(r)); else g.n++;
+  try { return await fn(); } finally { const nx = g.q.shift(); nx ? nx() : g.n--; }
+}
+
 function fail(f, msg) {
-  f.status = 'err'; f.el.classList.remove('busy');
+  f.status = 'err'; f.pages.forEach(unlinkPage); f.el.classList.remove('busy');
   const st = f.el.querySelector('.status'); st.textContent = msg; st.classList.add('err');
   f.el.querySelector('.state').innerHTML = '';
 }
 
+async function fingerprint(file) {
+  const h = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+  return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+const copyWord = w => ({ ...w, b: { ...w.b }, u: { ...w.u }, force: undefined });
+
 async function processFile(f) {
   if (!state.files.includes(f)) return;
   f.status = 'busy'; updateDock();
-  const fast = state.fast;
+  let doc = null;
   try {
     progress(f, 'Opening…', 0.02);
-    f.pages = f.kind === 'pdf'
-      ? await loadPdf(f.file, fast, (n, t) => progress(f, `Opening page ${n} of ${t}…`, 0.04))
-      : await loadImage(f.file, fast);
-    for (const pg of f.pages) pg.covers = [];
-    thumb(f);
-    const N = f.pages.length;
-    for (let i = 0; i < N; i++) {
+    f.hash = f.kind + await fingerprint(f.file);
+    // The very same file again: reuse the finished scan instead of reading it twice.
+    const twin = state.files.find(o => o !== f && o.hash === f.hash && (o.status === 'done' || o.status === 'busy') && !o.waitsOn);
+    if (twin && twin.status === 'busy') { f.waitsOn = true; progress(f, 'Same file as another one, waiting for it…', 0.05); await twin.promise; }
+    if (twin && twin.status === 'done') f.pages = twin.pages.map(p => ({ orig: p.orig, ptW: p.ptW, ptH: p.ptH, angle: p.angle, words: p.words.map(copyWord), covers: [], ranBy: p.ranBy, source: p.source, file: f }));
+    else {
+      const rd = await startReader(p => progress(f, `Getting the text reader ready, ${Math.round(p * 100)}%…`, 0.03));
+      doc = await openFile(f.file, f.kind);
+      const N = doc.count, done = new Array(N).fill(0), pages = new Array(N);
+      const show = (i, label, p) => { done[i] = p; progress(f, `${label}${N > 1 ? ` · page ${i + 1} of ${N}` : ''}…`, done.reduce((a, b) => a + b, 0) / N); };
+      await Promise.all(Array.from({ length: N }, (_, i) => gate(pageSlots, async () => {
+        if (!state.files.includes(f) || f.dead) return;
+        try {
+          show(i, 'Opening', 0.02);
+          const pg = await doc.page(i + 1); pg.covers = []; pg.file = f; pages[i] = pg;
+          if (i === 0) { f.pages = [pg]; thumb(f); }
+          const t = performance.now();
+          await scanPage(pg, rd.side, p => show(i, 'Reading', p * 0.9));
+          if (pg.source === 'read') clock(rd.id, (performance.now() - t) / 1000);
+          if (finder.ready) { show(i, 'Finding details', 0.92); await findOn(pg); }
+          show(i, 'Reading', 1);
+        } catch (e) { f.dead = true; throw e; }
+      })));
       if (!state.files.includes(f)) return;
-      await scanPage(f.pages[i], fast, (label, p) => progress(f, `${label}${N > 1 ? ` · page ${i + 1} of ${N}` : ''}…`, (i + p) / N));
-      if (state.ai && ai.ready) await nerPage(f.pages[i], p => progress(f, `Finding names with AI${N > 1 ? ` · page ${i + 1} of ${N}` : ''}…`, (i + p) / N));
-      classify(f.pages[i].words, state.extra, useAi());
+      f.pages = pages;
     }
+    let from = null;
+    for (const pg of f.pages) {
+      classify(pg.words, state.extra, useAi());
+      linkPage(pg, state.files.filter(o => o === f || o.status === 'done').flatMap(o => o.pages));
+    }
+    for (const pg of f.pages) from = adopt(pg) || from;
     f.status = 'done'; f.el.classList.remove('busy');
     f.el.querySelector('.state').innerHTML = `<span class="done-tick">${CHECK}</span>`;
     f.el.querySelector('.actions').hidden = false;
-    renderFile(f);
+    renderFile(f); refreshMatches();
+    if (from && from !== f) toast(`Copied your edits from ${from.name}`);
   } catch (e) {
-    console.error(e);
-    fail(f, 'Couldn’t read this file: ' + (e && e.message ? e.message : e));
-  }
+    if (state.files.includes(f)) { console.error(e); fail(f, 'Couldn’t read this file: ' + (e && e.message ? e.message : e)); }
+  } finally { if (doc) doc.close(); }
   updateDock(); drawChips();
 }
 
 function remove(f) {
   state.files.splice(state.files.indexOf(f), 1);
-  f.el.classList.add('out'); setTimeout(() => f.el.remove(), 300);
-  updateDock(); drawChips();
+  f.pages.forEach(pg => pg && unlinkPage(pg));
+  f.el.classList.add('out'); setTimeout(() => { f.el.remove(); f.pages = []; f.exp = f.expP = f.file = null; clearTimeout(f.expT); }, 300);
+  updateDock(); drawChips(); refreshMatches();
 }
 
 function updateDock() {
   const fs = state.files, ready = fs.filter(f => f.status === 'done'), busy = fs.filter(f => f.status === 'busy' || f.status === 'wait').length;
+  working(fs.length - busy, fs.length);
   $('#dock').hidden = !fs.length; $('#empty').hidden = !!fs.length;
   $('#all').disabled = !ready.length; $('#zip').disabled = ready.length < 2; $('#clear').disabled = !!busy;
   $('#all').textContent = ready.length > 1 ? `Save all ${ready.length}` : 'Save';
@@ -191,7 +253,8 @@ addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer && e.dataTransfer.files.length && !drop.contains(e.target)) addFiles(e.dataTransfer.files); });
 addEventListener('paste', e => { const fs = [...(e.clipboardData && e.clipboardData.files || [])]; if (fs.length) addFiles(fs); });
 
-document.querySelectorAll('input[name=q]').forEach(r => r.onchange = () => { state.fast = r.value === 'fast'; persist(); toast(state.fast ? 'Fast scan for new files' : 'Thorough scan for new files'); });
+$('#syncOn').onchange = e => { setSync(e.target.checked); toast(sync.on ? 'Edits go to matching files too' : 'Every file is edited on its own'); };
+function setSync(v) { sync.on = v; $('#syncOn').checked = v; persist(); refreshMatches(); }
 let kwT;
 $('#keepWords').oninput = () => {
   clearTimeout(kwT);
@@ -202,65 +265,73 @@ $('#keepWords').oninput = () => {
   }, 450);
 };
 
-// ---------- AI model ----------
-const useAi = () => state.ai && ai.ready;
+// ---------- text reader ----------
+let readerBusy = false;
+async function startReader(onP) {
+  const id = state.reader || recommend('read', await device()), r = READERS.find(m => m.id === id);
+  if (!state.reader) { state.reader = id; persist(); }
+  pageSlots.max = poolSize(r.heavy) >= 4 ? 3 : poolSize(r.heavy) >= 2 ? 2 : 1;
+  readerBusy = true;
+  try { await useModel(id, r.heavy, () => readerFiles(r, p => { onP && onP(p); modelLine(`Getting ${r.name} ready, ${Math.round(p * 100)}%`); })); }
+  finally { readerBusy = false; modelLine(); }
+  return r;
+}
+// Remember how long a page really takes here, so the model list can show it.
+function clock(id, s) { const o = state.speed[id]; state.speed[id] = o ? o * 0.7 + s * 0.3 : s; persist(); }
+
+// ---------- detail finder ----------
+const useAi = () => finder.ready;
 function reclassifyAll() {
   for (const f of state.files) if (f.status === 'done') { f.pages.forEach(pg => classify(pg.words, state.extra, useAi())); renderFile(f); }
   drawChips();
 }
-async function nerPage(pg, onP) {
-  const runs = nerLines(pg.words);
-  onP && onP(0.5);
-  const labels = await runModel(runs.map(r => r.map(w => nerText(w.text))));
+async function findOn(pg) {
+  if (pg.ranBy === finder.id) return;
+  const id = finder.id, runs = nerLines(pg.words); if (!runs.length) return;
+  const labels = await findIn(runs.map(r => r.map(w => nerText(w.text))));
   runs.forEach((r, i) => r.forEach((w, k) => { w.ner = labels[i] && labels[i][k]; }));
-  pg.nerDone = true;
+  pg.ranBy = id;
 }
-async function nerBackfill() {
-  for (const f of state.files) if (f.status === 'done') {
-    for (const pg of f.pages) if (!pg.nerDone) { try { await nerPage(pg); } catch (e) { console.error(e); } }
-  }
-  reclassifyAll();
-}
-const aiBtn = $('#aiBtn'), aiBox = $('#ai'), aiSub = $('#aiSub'), aiBar = $('#aiBar');
-const AI_IDLE = aiSub.textContent;
-const mb = n => (n / 1048576).toFixed(0);
-function aiUI() {
-  aiBtn.setAttribute('aria-checked', String(state.ai));
-  aiBox.classList.toggle('loading', state.ai && !ai.ready);
-}
-async function startAi(firstTime) {
-  aiUI(); aiBar.hidden = false; aiBar.firstChild.style.width = '2%';
-  aiSub.textContent = firstTime ? 'Starting download…' : 'Loading the model…';
+async function startFinder() {
+  const m = allFinders().find(o => o.id === state.finder);
+  if (!m) { unload(); modelLine(); return; }
+  if (!(await finderReady(m))) { state.finder = null; persist(); unload(); modelLine(); return; }
+  modelLine(`Starting ${m.name}…`);
   try {
-    await loadModel((loaded, total) => {
-      if (!total) return;
-      aiBar.firstChild.style.width = Math.max(2, Math.round(loaded / total * 100)) + '%';
-      aiSub.textContent = loaded >= total ? 'Preparing the model…' : `Downloading ${mb(loaded)} of ${mb(total)} MB. Keep this page open.`;
-    });
-    aiBar.hidden = true;
-    aiSub.textContent = 'On. Names, companies and places are found by AI on this device.';
-    aiUI();
-    if (firstTime) toast('AI detection is ready');
-    nerBackfill();
+    await loadFinder(m, (await device()).gpu);
+    modelLine();
+    for (const f of state.files) if (f.status === 'done') for (const pg of f.pages) await findOn(pg);
+    reclassifyAll();
   } catch (e) {
-    console.error(e);
-    state.ai = false; persist(); aiUI(); aiBar.hidden = true;
-    aiSub.textContent = 'Couldn\u2019t load the model. Check your connection and try again.';
+    if (state.finder !== m.id) return; // switched to another one meanwhile
+    console.error(e); unload(); state.finder = null; persist(); toast(`${m.name} couldn’t run on this device. Try a smaller model.`); modelLine();
   }
+  drawModels();
 }
-aiBtn.onclick = async () => {
-  state.ai = !state.ai; persist(); aiUI();
-  if (state.ai) startAi(!(await isCached()));
-  else { aiSub.textContent = AI_IDLE; aiBar.hidden = true; reclassifyAll(); }
-};
-if (state.ai) startAi(false); else aiUI();
+function modelLine(note) {
+  const r = READERS.find(m => m.id === state.reader), m = allFinders().find(o => o.id === state.finder);
+  $('#aiSub').textContent = note || `Reading text with ${r ? r.name : 'Smart'}. ${m ? `Finding names and details with ${m.name}.` : 'Add a detail finder to catch names, companies and places that have no label.'}`;
+  $('#ai').classList.toggle('loading', !!note);
+}
+
+initModels({
+  get: () => state, set: o => { Object.assign(state, o); persist(); }, toast, speed: id => state.speed[id], drawn: () => {},
+  loading: kind => (kind === 'read' ? readerBusy : !!state.finder && !finder.ready),
+  use(kind, id) {
+    if (kind === 'read') { state.reader = id; persist(); if (!state.files.some(f => f.status === 'busy' || f.status === 'wait')) startReader().catch(e => toast(e.message)); toast('New files will use this reader'); }
+    else { state.finder = id; persist(); if (!id) { unload(); reclassifyAll(); modelLine(); } else { unload(); startFinder(); } }
+    modelLine();
+  },
+}).then(() => { modelLine(); startFinder().then(drawModels); });
 
 initViewer({
-  catsOf, toast,
-  changed: f => { thumb(f); summary(f); invalidate(f); },
-  rerender: f => { renderFile(f); },
+  catsOf, toast, repaint, setSync, refreshAll: refreshMatches,
+  catsChanged(f) { // a file's own filter also goes to its true copies
+    const same = sync.on && !f.solo ? [...matches(f)].filter(([o, k]) => k === 'copy' && !o.solo && o.pages.length === f.pages.length).map(([o]) => o) : [];
+    for (const o of [f, ...same]) { if (o !== f) o.cats = f.cats && new Set(f.cats); renderFile(o); }
+  },
   save: async f => { const m = await saveFiles([f]); toast(m === 'READY' ? 'Ready. Tap Save again to share.' : m); },
-  closed: f => { if (state.files.includes(f)) { thumb(f); summary(f); } drawChips(); },
+  closed: f => { if (state.files.includes(f)) { thumb(f); summary(f); } drawChips(); refreshMatches(); },
 });
 
 // ---------- hero demo: values scramble as the scan line passes ----------

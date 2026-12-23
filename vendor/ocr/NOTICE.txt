@@ -1,0 +1,4 @@
+PP-OCRv6 text detection and recognition models by the PaddleOCR authors (Apache-2.0, see LICENSE),
+ONNX conversions from github.com/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr-models.
+Changes made for Scrub: the recognisers' output layers were cut down to Latin letters, digits and
+symbols, and weights are stored in half precision to halve the download.

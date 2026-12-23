@@ -1,5 +1,5 @@
 // Sorts every OCR word into a category so the user can choose what gets scrubbed.
-import { LABELS, MONTHS, STREET, STATES, TITLES, FIRST, LAST, CONTEXT } from './vocab.js?v=5';
+import { LABELS, MONTHS, STREET, STATES, TITLES, FIRST, LAST, CONTEXT } from './vocab.js?v=6';
 
 export const CATS = [
   { id: 'names', label: 'Names', on: true },
@@ -49,20 +49,20 @@ function contextOf(label) {
 
 // Visual lines → runs (word groups separated by big horizontal gaps).
 function buildLines(words) {
-  const ws = words.slice().sort((a, b) => (a.b.y0 + a.b.y1) - (b.b.y0 + b.b.y1));
+  const ws = words.slice().sort((a, b) => (a.u.y0 + a.u.y1) - (b.u.y0 + b.u.y1));
   const lines = [];
   for (const w of ws) {
-    const cy = (w.b.y0 + w.b.y1) / 2, h = w.b.y1 - w.b.y0;
+    const cy = (w.u.y0 + w.u.y1) / 2, h = w.u.y1 - w.u.y0;
     const ln = lines.find(l => Math.abs(l.cy - cy) < Math.max(h, l.h) * 0.45);
     if (ln) ln.ws.push(w); else lines.push({ cy, h, ws: [w] });
   }
   lines.sort((a, b) => a.cy - b.cy);
   for (const l of lines) {
-    l.ws.sort((a, b) => a.b.x0 - b.b.x0);
+    l.ws.sort((a, b) => a.u.x0 - b.u.x0);
     l.runs = []; let run = [];
     for (const w of l.ws) {
-      const prev = run[run.length - 1], h = w.b.y1 - w.b.y0;
-      if (prev && w.b.x0 - prev.b.x1 > h * 2.2) { l.runs.push(run); run = []; }
+      const prev = run[run.length - 1], h = w.u.y1 - w.u.y0;
+      if (prev && w.u.x0 - prev.u.x1 > h * 2.2) { l.runs.push(run); run = []; }
       run.push(w);
     }
     if (run.length) l.runs.push(run);
@@ -98,10 +98,10 @@ export function nerText(t) {
 function columnVote(lines, extra) {
   const all = lines.flatMap(l => l.ws);
   if (all.length < 12) return;
-  const pageW = Math.max(...all.map(w => w.b.x1));
+  const pageW = Math.max(...all.map(w => w.u.x1));
   const tol = Math.max(8, pageW * 0.012);
   // column anchors: x positions where many words start
-  const xs = all.map(w => w.b.x0).sort((a, b) => a - b), anchors = [];
+  const xs = all.map(w => w.u.x0).sort((a, b) => a - b), anchors = [];
   for (let i = 0; i < xs.length;) {
     let j = i; while (j + 1 < xs.length && xs[j + 1] - xs[i] <= tol) j++;
     if (j - i + 1 >= 4) anchors.push(xs.slice(i, j + 1).reduce((a, b) => a + b) / (j - i + 1));
@@ -115,7 +115,7 @@ function columnVote(lines, extra) {
     let cell = [], col = -1;
     const push = () => { if (cell.length && col >= 0) { cell.li = li; if (!cols.has(col)) cols.set(col, []); cols.get(col).push(cell); } };
     for (const w of run) {
-      const a = near(w.b.x0);
+      const a = near(w.u.x0);
       if (a >= 0 && cell.length && a !== col) { push(); cell = []; }
       if (!cell.length) col = a;
       cell.push(w);
@@ -147,15 +147,15 @@ function markNames(cells, extra) {
   }
 }
 
-// Use the AI model's labels (w.ner) to catch names / companies / places without labels.
+// Use the AI model's findings (w.ner = {e: category, s: score}) to catch details without labels.
+const NUMERIC = new Set(['ids', 'phones', 'dates', 'addresses', 'amounts', 'links', 'emails']);
 function applyNer(words) {
   for (const w of words) {
-    const n = w.ner; if (!n || n.e === 'MISC' || w.colon) continue;
-    if (/[\d@]/.test(w.text) || !/\p{L}/u.test(w.text)) continue;
-    const cat = n.e === 'PER' ? 'names' : n.e === 'ORG' ? 'orgs' : n.e === 'LOC' ? 'places' : null;
-    if (!cat) continue;
-    if (w.cat === 'text' && n.s > 0.55) w.cat = cat;
-    else if (w.cat === 'labels' && n.s > 0.85 && isCap(w.text)) w.cat = cat;
+    const n = w.ner; if (!n || w.colon || !/[\p{L}\p{N}]/u.test(w.text)) continue;
+    const digits = hasDigit(w.text) || /@/.test(w.text);
+    if (digits ? !NUMERIC.has(n.e) : false) continue; // a name or company with digits in it is a misread
+    if ((w.cat === 'text' || (digits && w.cat === 'numbers')) && n.s > 0.55) w.cat = n.e;
+    else if (w.cat === 'labels' && n.s > 0.85 && isCap(w.text) && !NUMERIC.has(n.e)) w.cat = n.e;
   }
 }
 
@@ -168,7 +168,7 @@ export function classify(words, extraWords = new Set(), useNer = false) {
     // A header row: every word is a structural word and there are at least 2.
     if (l.ws.length >= 2 && l.ws.every(w => isVocab(w.text, extraWords))) {
       // header cells are runs, so "LAST NAME" stays one phrase
-      headers = l.runs.map(r => ({ x0: r[0].b.x0, x1: r[r.length - 1].b.x1, h: r[0].b.y1 - r[0].b.y0, cat: contextOf(r.map(w => norm(w.text)).join(' ')), li }))
+      headers = l.runs.map(r => ({ x0: r[0].u.x0, x1: r[r.length - 1].u.x1, h: r[0].u.y1 - r[0].u.y0, cat: contextOf(r.map(w => norm(w.text)).join(' ')), li }))
         .sort((a, b) => a.x0 - b.x0);
     }
     for (const run of l.runs) {
@@ -189,8 +189,8 @@ export function classify(words, extraWords = new Set(), useNer = false) {
         if (!cctx && headers.length && li - headers[0].li <= 60 && li > headers[0].li) {
           // left-aligned columns: the right-most header starting at or before this word
           const tol = headers[0].h * 1.5;
-          let hd = null; for (const h of headers) if (h.x0 - tol <= w.b.x0) hd = h;
-          if (hd && w.b.x0 <= hd.x1 + tol * 6) cctx = hd.cat;
+          let hd = null; for (const h of headers) if (h.x0 - tol <= w.u.x0) hd = h;
+          if (hd && w.u.x0 <= hd.x1 + tol * 6) cctx = hd.cat;
         }
         let n;
         if (isEmail(w.text)) { w.cat = 'emails'; continue; }
@@ -223,13 +223,13 @@ export function classify(words, extraWords = new Set(), useNer = false) {
   if (useNer) applyNer(words);
   columnVote(lines, extraWords);
   // Headings: noticeably larger text with no digits keeps its unknown words visible.
-  const hs = words.map(w => w.b.y1 - w.b.y0).sort((a, b) => a - b), med = hs[Math.floor(hs.length / 2)] || 0;
+  const hs = words.map(w => w.u.y1 - w.u.y0).sort((a, b) => a - b), med = hs[Math.floor(hs.length / 2)] || 0;
   for (const l of lines) {
-    const lh = l.ws.map(w => w.b.y1 - w.b.y0).sort((a, b) => a - b)[Math.floor(l.ws.length / 2)];
+    const lh = l.ws.map(w => w.u.y1 - w.u.y0).sort((a, b) => a - b)[Math.floor(l.ws.length / 2)];
     if (l.ws.length <= 8 && lh > med * 1.45 && l.ws.every(w => w.cat === 'text' || w.cat === 'labels')) l.ws.forEach(w => { w.cat = 'labels'; });
   }
   for (const w of words) {
-    if (!w.cat) w.cat = 'text';
+    if (!w.cat || (w.unread && w.cat === 'labels')) w.cat = 'text';
     if (extraWords.size && extraWords.has(norm(w.text)) && w.cat !== 'emails') w.cat = 'labels';
   }
   return words;

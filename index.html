@@ -2,16 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<!-- The browser enforces this: the page that holds your files can't connect to, send to, or load from any other server.
+     Model downloads happen in a separate frame (downloads.html) that never receives your files. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob: 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob: data:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self' blob: data:; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f5f4ef" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0e0f12" media="(prefers-color-scheme: dark)">
 <meta name="description" content="Scrub names, emails, numbers and more out of photos and PDFs, on your device, while keeping the layout readable.">
 <title>Scrub · smart redaction</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23121317'/%3E%3Crect x='7' y='10' width='18' height='4' rx='2' fill='%23e5383b'/%3E%3Crect x='7' y='18' width='12' height='4' rx='2' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=5">
+<link rel="stylesheet" href="css/app.css?v=6">
 </head>
 <body>
 <header class="appbar">
@@ -61,21 +62,14 @@
 
     <div class="ai" id="ai">
       <span class="ai-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l1.6 4.6L18 9.2l-4.4 1.6L12 15.4l-1.6-4.6L6 9.2l4.4-1.6zM18.5 14l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8zM6 15l.6 1.6 1.6.6-1.6.6L6 19.4l-.6-1.6L3.8 17.2l1.6-.6z" fill="currentColor"/></svg></span>
-      <div class="ai-text">
-        <b>Enhanced detection <span class="tag">AI</span></b>
-        <span id="aiSub">An AI model that runs on your device and spots names, companies and places, even without labels. One-time download of about 110 MB.</span>
-        <div class="aibar" id="aiBar" hidden><div></div></div>
-      </div>
-      <button class="switch" id="aiBtn" role="switch" aria-checked="false" aria-label="Enhanced detection"><i></i></button>
+      <div class="ai-text"><b>Models on this device</b><span id="aiSub" aria-live="polite"></span></div>
+      <button class="btn pri" id="modelsBtn">Choose models</button>
     </div>
 
     <details class="more">
       <summary>More options</summary>
       <div class="more-body">
-        <div class="seg" role="radiogroup" aria-label="Scan quality">
-          <label><input type="radio" name="q" value="thorough" checked><span>Thorough scan</span></label>
-          <label><input type="radio" name="q" value="fast"><span>Fast scan</span></label>
-        </div>
+        <label class="check"><input type="checkbox" id="syncOn" checked><span><b>Sync edits between matching files</b>When you hide, show or cover something, copies of that document and the same form filled in differently get the same edit.</span></label>
         <label class="field">Always keep these words visible
           <input id="keepWords" type="text" autocomplete="off" placeholder="e.g. Shipment, Gate, Acme">
         </label>
@@ -89,7 +83,7 @@
       <svg viewBox="0 0 120 80" aria-hidden="true"><rect x="24" y="8" width="56" height="68" rx="6" class="e1"/><rect x="40" y="4" width="56" height="68" rx="6" class="e2"/><rect x="48" y="18" width="30" height="5" rx="2.5" class="e3"/><rect x="48" y="30" width="38" height="5" rx="2.5" class="e4"/><rect x="48" y="42" width="22" height="5" rx="2.5" class="e4"/></svg>
       <p>Your scrubbed files will show up here.</p>
     </div>
-    <p class="fine">Check each file before you share it. Text reading can miss tiny, faint or handwritten text, and it doesn’t catch photos, logos or signatures. Use the lasso to cover anything left.</p>
+    <p class="fine">Check each file before you share it. Your files are never uploaded, and nothing from them is saved: closing this tab erases everything. Text reading can still miss tiny, faint or handwritten text, and it doesn’t catch photos, logos or signatures. Use the lasso to cover anything left.</p>
   </section>
 </main>
 
@@ -99,6 +93,24 @@
     <button class="btn ghost" id="clear">Clear</button>
     <button class="btn ghost" id="zip">.zip</button>
     <button class="btn pri" id="all">Save all</button>
+  </div>
+</div>
+
+<div class="modal" id="models" role="dialog" aria-modal="true" aria-labelledby="mh" hidden>
+  <div class="modal-back" id="mback"></div>
+  <div class="modal-in">
+    <div class="modal-top"><div><h2 id="mh">Models</h2><span id="mdev"></span></div>
+      <button class="icon-btn" id="mclose" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></div>
+    <div class="modal-body" id="mbody">
+      <h3>Text readers</h3>
+      <p class="mhelp">Turn the picture of a page into text. One is used at a time.</p>
+      <div class="mlist" id="mread"></div>
+      <h3>Detail finders</h3>
+      <p class="mhelp">Optional AI that spots names, companies, addresses and ID numbers even when nothing labels them. Download as many as you like and switch between them.</p>
+      <div class="mlist" id="mfind"></div>
+      <form class="madd" id="addForm"><label class="field">Add another from Hugging Face<span class="maddrow"><input id="addId" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="owner/model"><button class="btn">Add</button></span></label><p id="addMsg" role="status"></p></form>
+      <p class="mhelp">Downloads run in a sealed-off part of the page that never sees your files. After that, everything works on this device.</p>
+    </div>
   </div>
 </div>
 
@@ -127,6 +139,7 @@
       <button class="icon-btn" id="vundo" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4.5 9H14.5a5.5 5.5 0 0 1 0 11H11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <button class="icon-btn" id="vzout" aria-label="Zoom out"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11h6M16 16l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
       <button class="icon-btn" id="vzin" aria-label="Zoom in"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11h6M11 8v6M16 16l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+      <button class="sync" id="vsync" aria-pressed="true" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="8.5" height="8.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="5.5" y="5.5" width="8.5" height="8.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span></span></button>
       <button class="btn ghost hold" id="vorig">Hold to compare</button>
     </div>
   </div>
@@ -145,10 +158,9 @@
   </div>
 </div>
 
-<script src="vendor/tesseract.min.js"></script>
 <script src="vendor/pdf.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/jszip.min.js"></script>
-<script type="module" src="js/main.js?v=5"></script>
+<script type="module" src="js/main.js?v=6"></script>
 </body>
 </html>

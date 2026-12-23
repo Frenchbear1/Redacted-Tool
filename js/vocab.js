@@ -3,6 +3,7 @@ const set = s => new Set(s.trim().split(/\s+/));
 
 // Structural words that are safe to leave visible (labels, headings, column titles).
 export const LABELS = set(`
+ssn benefit benefits labor
 a about account accounts acct address addresses age all allergies also amount amounts an and annual answer any appendix applicant approval approved approver apt are as at attachment attachments available ave avenue
 balance bank banking bcc be beginning beneficiary bill billed billing birth blvd born branch business buyer by
 card cards category cc cell charge charges check checked checking citizenship city claim claims class clinic closing co code color colour comment comments company condition conditions contact contacts copay corp corporation cost costs county country coverage credit current customer customers

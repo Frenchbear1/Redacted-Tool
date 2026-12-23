@@ -1,6 +1,7 @@
 // Full-screen review sheet: tap to toggle words, lasso to hide / show / cover, undo, zoom, compare.
-import { CATS } from './classify.js?v=5';
-import { render, polyBox } from './paint.js?v=5';
+import { CATS } from './classify.js?v=6';
+import { polyBox } from './paint.js?v=6';
+import { commit, undo, partners, sync } from './edits.js?v=6';
 
 const $ = s => document.querySelector(s);
 const NS = 'http://www.w3.org/2000/svg';
@@ -26,12 +27,6 @@ function inPoly(x, y, pts) {
 }
 const center = b => [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2];
 
-function snapshot(pg) {
-  pg.hist = pg.hist || [];
-  pg.hist.push({ force: pg.words.map(w => w.force || null), covers: pg.covers.slice() });
-  if (pg.hist.length > 60) pg.hist.shift();
-}
-
 function redraw(full = true) {
   const pg = page();
   if (full) {
@@ -45,6 +40,7 @@ function redraw(full = true) {
   $('.pager').classList.toggle('multi', n > 1);
   $('#vprev').disabled = V.i === 0; $('#vnext').disabled = V.i >= n - 1;
   $('#vundo').disabled = !(pg.hist && pg.hist.length);
+  drawSync();
   const hid = pg.words.filter(w => w.hidden).length;
   $('#vsub').textContent = `${hid} scrubbed · ${pg.words.length - hid} visible${pg.covers.length ? ` · ${pg.covers.length} covered` : ''}`;
 }
@@ -70,11 +66,17 @@ function fit() {
   wrap.style.width = Math.round(w * V.zoom) + 'px';
 }
 
-function apply(changed) {
-  const pg = page();
-  render(pg, ctx.catsOf(V.f));
-  ctx.changed(V.f);
-  redraw(); overlay(changed || []);
+// Runs an edit here and on every matching page, then repaints whatever changed.
+function apply(edit, flash) {
+  const r = commit(page(), edit); ctx.repaint(r.pages); redraw(); overlay(flash || []);
+  const files = new Set([...r.pages].map(p => p.file).filter(f => f !== V.f)).size;
+  return (r.repeats ? ` + ${r.repeats} repeat${r.repeats === 1 ? '' : 's'}` : '') + (files ? ` · also in ${files} matching file${files === 1 ? '' : 's'}` : '');
+}
+function drawSync() {
+  const all = page().links ? new Set([...page().links.keys()].map(p => p.file).filter(f => f !== V.f)).size : 0, el = $('#vsync');
+  el.hidden = !all; if (!all) return;
+  const on = sync.on && !V.f.solo, live = new Set(partners(page()).map(([p]) => p.file).filter(f => f !== V.f)).size;
+  el.setAttribute('aria-pressed', String(on)); el.querySelector('span').textContent = on ? `Syncs to ${live} file${live === 1 ? '' : 's'}` : 'Sync is off';
 }
 
 function pt(e) {
@@ -90,29 +92,25 @@ function wordAt([x, y]) {
 }
 
 function finishLasso() {
-  const pts = V.pts; V.pts = null;
-  if (!pts || pts.length < 3) { overlay(); return; }
+  const pts = V.pts; if (!pts) return; V.pts = null;
+  if (pts.length < 3) { overlay(); return; }
   const bb = polyBox(pts);
   if (bb.x1 - bb.x0 < 6 || bb.y1 - bb.y0 < 6) { overlay(); return; }
   const pg = page();
   const inside = pg.words.filter(w => inPoly(...center(w.b), pts));
   if (V.tool === 'cover') {
-    snapshot(pg); pg.covers.push(pts); apply();
-    ctx.toast('Area covered'); return;
+    ctx.toast('Area covered' + apply({ cover: [pts] })); return;
   }
   if (V.tool === 'hide') {
     if (!inside.length) { overlay(); ctx.toast('No text there. Use Cover to blank an area.'); return; }
-    snapshot(pg); inside.forEach(w => w.force = 'hide'); apply(inside);
-    ctx.toast(`Scrubbed ${inside.length} word${inside.length === 1 ? '' : 's'}`); return;
+    const also = apply({ hide: inside }, inside);
+    ctx.toast(`Scrubbed ${inside.length} word${inside.length === 1 ? '' : 's'}${also}`); return;
   }
   // show
   const covers = pg.covers.filter(c => inPoly(...center(polyBox(c)), pts) || c.some(p => inPoly(p[0], p[1], pts)) || pts.some(p => inPoly(p[0], p[1], c)));
   if (!inside.length && !covers.length) { overlay(); ctx.toast('Nothing to un-scrub there.'); return; }
-  snapshot(pg);
-  inside.forEach(w => w.force = 'keep');
-  pg.covers = pg.covers.filter(c => !covers.includes(c));
-  apply();
-  ctx.toast([inside.length && `Showing ${inside.length} word${inside.length === 1 ? '' : 's'}`, covers.length && `removed ${covers.length} cover${covers.length === 1 ? '' : 's'}`].filter(Boolean).join(', '));
+  const also = apply({ show: inside, uncover: covers });
+  ctx.toast([inside.length && `Showing ${inside.length} word${inside.length === 1 ? '' : 's'}`, covers.length && `removed ${covers.length} cover${covers.length === 1 ? '' : 's'}`].filter(Boolean).join(', ') + also);
 }
 
 function setTool(t) {
@@ -136,8 +134,8 @@ export function initViewer(c) {
   $('#vnext').onclick = () => { if (V.i < V.f.pages.length - 1) { V.i++; fit(); redraw(); stage.scrollTo(0, 0); } };
   $('#vsave').onclick = async () => ctx.save(V.f);
   $('#vundo').onclick = () => {
-    const pg = page(), h = pg.hist && pg.hist.pop(); if (!h) return;
-    pg.words.forEach((w, i) => { w.force = h.force[i] || undefined; }); pg.covers = h.covers; apply(); ctx.toast('Undone');
+    if (!(page().hist && page().hist.length)) return;
+    ctx.repaint(undo(page())); redraw(); ctx.toast('Undone');
   };
   $('#vzin').onclick = () => { V.zoom = Math.min(4, V.zoom * 1.4); fit(); };
   $('#vzout').onclick = () => { V.zoom = Math.max(0.5, V.zoom / 1.4); fit(); };
@@ -154,7 +152,7 @@ export function initViewer(c) {
   wrap.addEventListener('click', e => {
     if (V.tool !== 'tap' || V.comparing) return;
     const w = wordAt(pt(e)); if (!w) return;
-    snapshot(page()); w.force = w.hidden ? 'keep' : 'hide'; apply([w]);
+    const also = apply(w.hidden ? { show: [w] } : { hide: [w] }, [w]); if (also) ctx.toast((w.hidden ? 'Hidden' : 'Showing') + also);
   });
   wrap.addEventListener('pointerdown', e => {
     if (V.tool === 'tap' || V.comparing) return;
@@ -172,10 +170,11 @@ export function initViewer(c) {
     const id = e.target.value; if (!id) return;
     if (!V.f.cats) V.f.cats = new Set(ctx.catsOf(V.f));
     e.target.checked ? V.f.cats.add(id) : V.f.cats.delete(id);
-    ctx.rerender(V.f); fileChips(); redraw();
+    ctx.catsChanged(V.f); fileChips(); redraw();
   });
-  $('#vreset').onclick = () => { V.f.cats = null; ctx.rerender(V.f); fileChips(); redraw(); ctx.toast('Following the main settings again'); };
+  $('#vreset').onclick = () => { V.f.cats = null; ctx.catsChanged(V.f); fileChips(); redraw(); ctx.toast('Following the main settings again'); };
 
+  $('#vsync').onclick = () => { if (!sync.on) { ctx.setSync(true); V.f.solo = false; } else V.f.solo = !V.f.solo; ctx.refreshAll(); drawSync(); ctx.toast(V.f.solo ? 'Edits here stay in this file' : 'Edits go to matching files too'); };
   addEventListener('resize', () => { if (!sheet.hidden) fit(); });
   addEventListener('keydown', e => {
     if (sheet.hidden) return;

@@ -28,15 +28,11 @@ export function sampleColors(pg, bb) {
 }
 
 function paintWord(x, pg, w) {
-  const bb = w.b, h = bb.y1 - bb.y0, wd = bb.x1 - bb.x0;
-  const { bg, ink } = sampleColors(pg, bb);
-  x.fillStyle = bg; x.fillRect(bb.x0 - 2, bb.y0 - 2, wd + 4, h + 4);
-  let by = bb.y1 - h * 0.2;
-  if (w.base && w.base.y0 > bb.y0 && w.base.y0 <= bb.y1 + 1) by = Math.min(bb.y1, (w.base.y0 + w.base.y1) / 2);
-  const fs = Math.max(6, Math.min(h * 1.05, (by - bb.y0) / 0.74));
-  x.save(); x.fillStyle = ink; x.font = `${fs}px Arial, Helvetica, sans-serif`; x.textBaseline = 'alphabetic';
-  const m = x.measureText(w.rep).width || 1;
-  x.translate(bb.x0, by); x.scale(wd / m, 1); x.fillText(w.rep, 0, 0); x.restore();
+  const g = w.g, pad = Math.max(2, g.cap * 0.1), { bg, ink } = sampleColors(pg, w.b);
+  x.save(); x.translate(g.x, g.y); x.rotate(g.a);
+  x.fillStyle = bg; x.fillRect(-pad, -g.up - pad, g.w + pad * 2, g.up + g.down + pad * 2);
+  x.fillStyle = ink; x.font = `${Math.max(6, g.cap / 0.716)}px Arial, Helvetica, sans-serif`; x.textBaseline = 'alphabetic';
+  x.scale(g.w / (x.measureText(w.rep).width || 1), 1); x.fillText(w.rep, 0, 0); x.restore();
 }
 
 export function polyBox(pts) {
@@ -63,4 +59,5 @@ export function render(pg, cats) {
   const x = pg.out.getContext('2d'); x.drawImage(pg.orig, 0, 0);
   for (const w of pg.words) { w.hidden = hidden(w, cats); if (w.hidden) paintWord(x, pg, w); }
   for (const c of pg.covers) paintCover(x, pg, c);
+  pg.px = null; // a full copy of the page; don't keep it around
 }
