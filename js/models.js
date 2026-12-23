@@ -88,7 +88,7 @@ const HF = 'https://huggingface.co/', TC = 'transformers-cache';
 let frameP = null; const waits = new Map();
 function frame() {
   return frameP || (frameP = new Promise((res, rej) => {
-    const f = document.createElement('iframe'); f.hidden = true; f.title = 'Model downloads'; f.src = 'downloads.html?v=7';
+    const f = document.createElement('iframe'); f.hidden = true; f.title = 'Model downloads'; f.src = 'downloads.html?v=8';
     const t = setTimeout(() => { f.remove(); frameP = null; rej(new Error('The downloader didn’t start.')); }, 20000);
     addEventListener('message', e => {
       if (e.source !== f.contentWindow || e.origin !== location.origin) return;

@@ -12,7 +12,7 @@
 <meta name="description" content="Scrub names, emails, numbers and more out of photos and PDFs, on your device, while keeping the layout readable.">
 <title>Scrub · smart redaction</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23121317'/%3E%3Crect x='7' y='10' width='18' height='4' rx='2' fill='%23e5383b'/%3E%3Crect x='7' y='18' width='12' height='4' rx='2' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/app.css?v=7">
+<link rel="stylesheet" href="css/app.css?v=8">
 </head>
 <body>
 <header class="appbar">
@@ -70,9 +70,18 @@
       <summary>More options</summary>
       <div class="more-body">
         <label class="check"><input type="checkbox" id="syncOn" checked><span><b>Sync edits between matching files</b>When you hide, show or cover something, copies of that document and the same form filled in differently get the same edit.</span></label>
-        <label class="field">Always keep these words visible
-          <input id="keepWords" type="text" autocomplete="off" placeholder="e.g. Shipment, Gate, Acme">
-        </label>
+        <div class="split">
+          <div class="side hide">
+            <label for="hideWords">Always hide</label>
+            <textarea id="hideWords" rows="4" autocomplete="off" spellcheck="false" placeholder="Jane Doe&#10;40213077&#10;Acme Holdings"></textarea>
+            <label class="check mini"><input type="checkbox" id="hideSave"><span>Remember this list in this browser</span></label>
+          </div>
+          <div class="side show">
+            <label for="keepWords">Always show</label>
+            <textarea id="keepWords" rows="4" autocomplete="off" spellcheck="false" placeholder="Shipment&#10;Gate"></textarea>
+          </div>
+          <p>One per line, or separated by commas. Works on every file, whatever is ticked above. If something is in both lists, it’s hidden.</p>
+        </div>
       </div>
     </details>
   </section>
@@ -161,6 +170,6 @@
 <script src="vendor/pdf.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/jszip.min.js"></script>
-<script type="module" src="js/main.js?v=7"></script>
+<script type="module" src="js/main.js?v=8"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
-import { wordsFromLine } from './ink.js?v=7';
-import { sealedWorker } from './spawn.js?v=7';
+import { wordsFromLine } from './ink.js?v=8';
+import { sealedWorker } from './spawn.js?v=8';
 // Runs PP-OCR on a pool of workers so several lines (and pages) are read at the same time.
 const TAU = Math.PI * 2;
 const ptr = matchMedia('(pointer: coarse)').matches;
@@ -14,7 +14,7 @@ export function poolSize(heavy) {
 }
 
 function spawn() {
-  const w = sealedWorker(new URL('./ocr-worker.js?v=7', import.meta.url).href);
+  const w = sealedWorker(new URL('./ocr-worker.js?v=8', import.meta.url).href);
   const h = { w, busy: null };
   w.onmessage = ({ data }) => { const j = h.busy; h.busy = null; pump(); if (j) data.err ? j.rej(new Error(data.err)) : j.res(data.r); };
   w.onerror = e => { e.preventDefault && e.preventDefault(); const j = h.busy; h.busy = null; pool = pool.filter(x => x !== h); if (j) j.rej(new Error(e.message || 'The reader stopped working.')); if (!pool.length) { readyP = null; queue.splice(0).forEach(q => q.rej(new Error('The reader stopped working.'))); } };

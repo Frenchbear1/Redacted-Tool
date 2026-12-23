@@ -1,33 +1,34 @@
-import { working } from './background.js?v=7'; // first, so everything after it uses the patched clock
-import { CATS, PRESETS, classify, nerLines, nerText } from './classify.js?v=7';
-import { READERS, device, recommend, readerFiles, finderReady } from './models.js?v=7';
-import { initModels, draw as drawModels, allFinders } from './model-ui.js?v=7';
-import { useModel, poolSize } from './engine.js?v=7';
-import { finder, loadFinder, unload, findIn } from './finder.js?v=7';
-import { openFile, scanPage, scramble } from './ocr.js?v=7';
-import { sync, linkPage, unlinkPage, adopt, matches } from './edits.js?v=7';
-import { render } from './paint.js?v=7';
-import { invalidate, saveFiles } from './exporter.js?v=7';
-import { initViewer, openViewer, refreshViewer } from './viewer.js?v=7';
+import { working } from './background.js?v=8'; // first, so everything after it uses the patched clock
+import { CATS, PRESETS, classify, nerLines, nerText } from './classify.js?v=8';
+import { READERS, device, recommend, readerFiles, finderReady } from './models.js?v=8';
+import { initModels, draw as drawModels, allFinders } from './model-ui.js?v=8';
+import { useModel, poolSize } from './engine.js?v=8';
+import { finder, loadFinder, unload, findIn } from './finder.js?v=8';
+import { openFile, scanPage, scramble } from './ocr.js?v=8';
+import { sync, linkPage, unlinkPage, adopt, matches } from './edits.js?v=8';
+import { render } from './paint.js?v=8';
+import { decide, parseList } from './sweep.js?v=8';
+import { invalidate, saveFiles } from './exporter.js?v=8';
+import { initViewer, openViewer, refreshViewer } from './viewer.js?v=8';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const CHECK = '<svg viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 const LS = 'scrub.settings.v2';
-const state = { cats: new Set(PRESETS.smart), files: [], extra: new Set(), reader: null, finder: null, custom: [], speed: {} };
+const state = { cats: new Set(PRESETS.smart), files: [], extra: new Set(), always: [], reader: null, finder: null, custom: [], speed: {} };
 try {
   const s = JSON.parse(localStorage.getItem(LS) || 'null');
   if (s) {
-    state.cats = new Set(s.cats); $('#keepWords').value = s.keep || '';
+    state.cats = new Set(s.cats); $('#keepWords').value = s.keep || ''; $('#hideWords').value = s.hide || ''; $('#hideSave').checked = !!s.hide;
     state.reader = READERS.some(r => r.id === s.reader) ? s.reader : null; state.custom = s.custom || []; state.speed = s.speed || {}; sync.on = s.sync !== false;
     state.finder = s.finder || (s.ai ? 'Xenova/bert-base-NER' : null);
   }
 } catch (e) { /* storage blocked */ }
-// Only settings are ever saved. Files, text and edits live in this tab's memory and vanish when it closes.
-const persist = () => { try { localStorage.setItem(LS, JSON.stringify({ cats: [...state.cats], keep: $('#keepWords').value, reader: state.reader, finder: state.finder, custom: state.custom, speed: state.speed, sync: sync.on })); } catch (e) { /* ignore */ } };
+// Only settings are ever saved (and the always-hide list, only if you tick the box). Files, text and edits live in this tab's memory and vanish when it closes.
+const persist = () => { try { localStorage.setItem(LS, JSON.stringify({ cats: [...state.cats], keep: $('#keepWords').value, hide: $('#hideSave').checked ? $('#hideWords').value : '', reader: state.reader, finder: state.finder, custom: state.custom, speed: state.speed, sync: sync.on })); } catch (e) { /* ignore */ } };
 const extraFrom = v => new Set(v.toLowerCase().split(/[,\n]+/).flatMap(s => s.trim().split(/\s+/)).filter(Boolean));
-state.extra = extraFrom($('#keepWords').value);
+state.extra = extraFrom($('#keepWords').value); state.always = parseList($('#hideWords').value);
 $('#syncOn').checked = sync.on;
 
 const catsOf = f => f.cats || state.cats;
@@ -114,19 +115,21 @@ function summary(f) {
   const n = {}, cats = catsOf(f); let hid = 0;
   for (const pg of f.pages) for (const w of pg.words) { n[w.cat] = (n[w.cat] || 0) + 1; if (w.hidden) hid++; }
   const covers = f.pages.reduce((a, p) => a + p.covers.length, 0);
-  f.el.querySelector('.status').textContent = `${hid} scrubbed${covers ? ` · ${covers} covered` : ''} · ${f.pages.length} page${f.pages.length === 1 ? '' : 's'}${f.cats ? ' · custom' : ''}`;
+  f.el.querySelector('.status').textContent = `${hid} scrubbed${covers ? ` · ${covers} covered` : ''}${f.caught ? ` · ${f.caught} caught on second look` : ''} · ${f.pages.length} page${f.pages.length === 1 ? '' : 's'}${f.cats ? ' · custom' : ''}`;
   f.el.querySelector('.found').innerHTML = CATS.filter(c => c.id !== 'labels' && n[c.id]).map((c, i) =>
     `<span class="${cats.has(c.id) ? 'on' : ''}" style="animation-delay:${i * 40}ms">${n[c.id]} ${c.label.toLowerCase()}</span>`).join('');
 }
 
 function renderFile(f) {
-  const cats = catsOf(f);
-  for (const pg of f.pages) render(pg, cats);
+  decide(f, catsOf(f), state.always, state.extra);
+  for (const pg of f.pages) render(pg);
   thumb(f); summary(f); invalidate(f);
   refreshViewer(f);
 }
 function repaint(pages) {
-  const fs = new Set(); for (const pg of pages) { render(pg, catsOf(pg.file)); fs.add(pg.file); }
+  // an edit can also change other pages of the same file, because hidden values are hunted down everywhere
+  const fs = new Set([...pages].map(p => p.file));
+  for (const f of fs) for (const pg of new Set([...decide(f, catsOf(f), state.always, state.extra), ...f.pages.filter(p => pages.has(p))])) render(pg);
   fs.forEach(f => { thumb(f); summary(f); invalidate(f); });
 }
 function refreshMatches() {
@@ -256,14 +259,15 @@ addEventListener('paste', e => { const fs = [...(e.clipboardData && e.clipboardD
 $('#syncOn').onchange = e => { setSync(e.target.checked); toast(sync.on ? 'Edits go to matching files too' : 'Every file is edited on its own'); };
 function setSync(v) { sync.on = v; $('#syncOn').checked = v; persist(); refreshMatches(); }
 let kwT;
-$('#keepWords').oninput = () => {
+const listChanged = () => {
   clearTimeout(kwT);
   kwT = setTimeout(() => {
-    state.extra = extraFrom($('#keepWords').value); persist();
+    state.extra = extraFrom($('#keepWords').value); state.always = parseList($('#hideWords').value); persist();
     reclassifyAll();
-    drawChips();
   }, 450);
 };
+$('#keepWords').oninput = listChanged; $('#hideWords').oninput = listChanged;
+$('#hideSave').onchange = () => { persist(); toast($('#hideSave').checked ? 'List saved in this browser' : 'List is forgotten when you close the tab'); };
 
 // ---------- text reader ----------
 let readerBusy = false;

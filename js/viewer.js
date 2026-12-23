@@ -1,7 +1,7 @@
 // Full-screen review sheet: tap to toggle words, lasso to hide / show / cover, undo, zoom, compare.
-import { CATS } from './classify.js?v=7';
-import { polyBox } from './paint.js?v=7';
-import { commit, undo, partners, sync } from './edits.js?v=7';
+import { CATS } from './classify.js?v=8';
+import { polyBox, inPoly } from './paint.js?v=8';
+import { commit, undo, partners, sync } from './edits.js?v=8';
 
 const $ = s => document.querySelector(s);
 const NS = 'http://www.w3.org/2000/svg';
@@ -17,14 +17,6 @@ const HINTS = {
 
 const page = () => V.f.pages[V.i];
 
-function inPoly(x, y, pts) {
-  let inside = false;
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-    const [xi, yi] = pts[i], [xj, yj] = pts[j];
-    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
 const center = b => [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2];
 
 function redraw(full = true) {

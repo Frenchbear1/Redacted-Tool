@@ -1,7 +1,7 @@
 // Finds pages that are copies of each other (or the same form filled in differently),
 // works out how one lines up with the other, and carries edits across.
-import { norm } from './classify.js?v=7';
-import { polyBox } from './paint.js?v=7';
+import { norm } from './classify.js?v=8';
+import { polyBox } from './paint.js?v=8';
 
 const mid = w => [(w.u.x0 + w.u.x1) / 2, (w.u.y0 + w.u.y1) / 2];
 const med = l => { const s = l.slice().sort((a, b) => a - b); return s[s.length >> 1] || 0; };

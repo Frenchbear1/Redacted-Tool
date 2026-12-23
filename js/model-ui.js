@@ -1,5 +1,5 @@
 // The "Models" sheet: see what each model does, what this device can handle, download, switch, delete.
-import { READERS, FINDERS, device, deviceText, fit, recommend, readerReady, readerFiles, deleteReader, finderReady, downloadFinder, cancelFinder, deleteFinder } from './models.js?v=7';
+import { READERS, FINDERS, device, deviceText, fit, recommend, readerReady, readerFiles, deleteReader, finderReady, downloadFinder, cancelFinder, deleteFinder } from './models.js?v=8';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

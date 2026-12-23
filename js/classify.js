@@ -1,5 +1,5 @@
 // Sorts every OCR word into a category so the user can choose what gets scrubbed.
-import { LABELS, MONTHS, STREET, STATES, TITLES, FIRST, LAST, CONTEXT } from './vocab.js?v=7';
+import { LABELS, MONTHS, STREET, STATES, TITLES, FIRST, LAST, CONTEXT } from './vocab.js?v=8';
 
 export const CATS = [
   { id: 'names', label: 'Names', on: true },
@@ -33,7 +33,7 @@ const isUrl = t => /^(https?:\/\/|www\.)/i.test(t) || /^[a-z0-9-]+(\.[a-z0-9-]+)
 const isCap = t => /^\p{Lu}/u.test(t.replace(/^[("'\[]+/, ''));
 const lettersOnly = t => /^\p{L}[\p{L}'.-]*$/u.test(norm(t) || '-');
 
-function isVocab(t, extra) {
+export function isVocab(t, extra) {
   if (/[\d@]/.test(t)) return false;
   const w = norm(t);
   if (!w) return /^[^\p{L}\p{N}]+$/u.test(t); // bullets, dashes, lone symbols
@@ -48,7 +48,7 @@ function contextOf(label) {
 }
 
 // Visual lines → runs (word groups separated by big horizontal gaps).
-function buildLines(words) {
+export function buildLines(words) {
   const ws = words.slice().sort((a, b) => (a.u.y0 + a.u.y1) - (b.u.y0 + b.u.y1));
   const lines = [];
   for (const w of ws) {

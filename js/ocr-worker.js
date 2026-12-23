@@ -1,6 +1,6 @@
 // One OCR worker: finds text lines (det) and reads them (rec) with PP-OCR models on ONNX Runtime.
 import * as ort from '../vendor/ort/ort.wasm.min.mjs';
-import { wordsFromLine } from './ink.js?v=7';
+import { wordsFromLine } from './ink.js?v=8';
 
 ort.env.wasm.wasmPaths = new URL('../vendor/ort/', import.meta.url).href;
 ort.env.wasm.numThreads = 1; // speed comes from running several of these workers side by side

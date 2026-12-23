@@ -331,3 +331,18 @@ h2 { font-size: 19px; letter-spacing: -.02em; margin: 0; }
   .hold { padding: 0 10px; font-size: 13px; }
   .tool-actions .icon-btn { width: 40px; }
 }
+
+/* ---------- always hide / always show ---------- */
+.split { display: grid; grid-template-columns: 1fr 1fr; border: 1.5px solid var(--line); border-radius: 14px; overflow: hidden; }
+.side { display: flex; flex-direction: column; padding: 12px 14px; gap: 6px; }
+.side + .side { border-left: 1.5px solid var(--line); }
+.side > label:first-child { font-weight: 700; font-size: 14.5px; }
+.side.hide > label:first-child { color: light-dark(#b3191c, #ff8f91); }
+.side.show > label:first-child { color: light-dark(#0d7a44, #4fd394); }
+.side textarea { flex: 1; width: 100%; min-height: 112px; resize: vertical; border: 0; border-radius: 10px; padding: 10px 12px; background: var(--bg); color: inherit; font: 500 16px/1.5 Manrope, sans-serif; }
+.side textarea:focus-visible { outline: 2px solid var(--red); outline-offset: 0; border-radius: 10px; }
+.side.show textarea:focus-visible { outline-color: var(--green); }
+.check.mini { align-items: center; gap: 8px; }
+.check.mini input { width: 18px; height: 18px; margin: 0; }
+.split > p { grid-column: 1 / -1; margin: 0; padding: 10px 14px; border-top: 1.5px solid var(--line); font-size: 13px; color: var(--mute); }
+@media (max-width: 560px) { .split { grid-template-columns: 1fr; } .side + .side { border-left: 0; border-top: 1.5px solid var(--line); } .side textarea { min-height: 84px; } }

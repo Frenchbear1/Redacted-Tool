@@ -35,6 +35,15 @@ function paintWord(x, pg, w) {
   x.scale(g.w / (x.measureText(w.rep).width || 1), 1); x.fillText(w.rep, 0, 0); x.restore();
 }
 
+export function inPoly(x, y, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i], [xj, yj] = pts[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
 export function polyBox(pts) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
@@ -51,13 +60,14 @@ function paintCover(x, pg, pts) {
   x.restore();
 }
 
-// Decide per word and paint. cats = Set of category ids that get scrubbed.
+// cats = Set of category ids that get scrubbed. A word hidden or shown by hand always wins.
 export function hidden(w, cats) { return w.force ? w.force === 'hide' : cats.has(w.cat); }
 
-export function render(pg, cats) {
+// Paints a page from the decisions in w.hidden (see sweep.js).
+export function render(pg) {
   if (!pg.out) { pg.out = document.createElement('canvas'); pg.out.width = pg.orig.width; pg.out.height = pg.orig.height; }
   const x = pg.out.getContext('2d'); x.drawImage(pg.orig, 0, 0);
-  for (const w of pg.words) { w.hidden = hidden(w, cats); if (w.hidden) paintWord(x, pg, w); }
+  for (const w of pg.words) if (w.hidden) paintWord(x, pg, w);
   for (const c of pg.covers) paintCover(x, pg, c);
   pg.px = null; // a full copy of the page; don't keep it around
 }

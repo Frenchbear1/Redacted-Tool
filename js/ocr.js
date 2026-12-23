@@ -1,8 +1,8 @@
 // Opens photos and PDFs, and turns each page into a list of words with exact positions.
 /* global pdfjsLib */
-import { sealedWorker } from './spawn.js?v=7';
-import { readPage, readStrip, findLines, strip, toPage, wrapAngle } from './engine.js?v=7';
-import { wordsFromLine } from './ink.js?v=7';
+import { sealedWorker } from './spawn.js?v=8';
+import { readPage, readStrip, findLines, strip, toPage, wrapAngle } from './engine.js?v=8';
+import { wordsFromLine } from './ink.js?v=8';
 if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerPort = sealedWorker(new URL('../vendor/pdf.worker.min.js', import.meta.url).href, false);
 
 // Digits → #, letters → a (A if uppercase), everything else kept.
